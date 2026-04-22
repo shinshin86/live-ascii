@@ -1,9 +1,9 @@
 use std::error::Error;
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::context::*;
 use crate::expression::manager::*;
@@ -25,6 +25,7 @@ pub fn ui(
 
     let area = frame.area();
     frame.render_widget(model_widget, area);
+    render_chat_panel(frame, context);
 
     let motion_list_border_fg = Color::Magenta;
     let motion_list_border_hl_bg = Color::LightMagenta;
@@ -363,4 +364,48 @@ pub fn render_popups(popups: &Popups, frame: &mut Frame) {
 
         frame.render_widget(paragraph, rect);
     }
+}
+
+fn render_chat_panel(frame: &mut Frame, context: &Context) {
+    let area = frame.area();
+    if area.width < 20 || area.height < 8 {
+        return;
+    }
+
+    let chat_height = area.height.min(12).max(7);
+    let chat_area = Rect::new(
+        1.min(area.width.saturating_sub(1)),
+        area.height.saturating_sub(chat_height),
+        area.width.saturating_sub(2),
+        chat_height,
+    );
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Rgb(166, 208, 255)))
+        .title(format!(" Chat | {} ", context.chat.status_label()));
+    frame.render_widget(Clear, chat_area);
+    frame.render_widget(block, chat_area);
+
+    let inner = Rect::new(
+        chat_area.x.saturating_add(1),
+        chat_area.y.saturating_add(1),
+        chat_area.width.saturating_sub(2),
+        chat_area.height.saturating_sub(2),
+    );
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(2)])
+        .split(inner);
+
+    let transcript = Paragraph::new(context.chat.transcript(6))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(Color::White));
+    frame.render_widget(transcript, chunks[0]);
+
+    let input = Paragraph::new(context.chat.input_hint())
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(Color::Rgb(186, 230, 200)));
+    frame.render_widget(input, chunks[1]);
 }

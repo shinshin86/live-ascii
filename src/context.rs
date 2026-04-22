@@ -13,9 +13,10 @@ use crossterm::{
 use ratatui::style::{Color as RatatuiColor, Style};
 use ratatui::text::{Line, Span, Text};
 
+use crate::chat::*;
 use crate::live::json::*;
-use crate::tracker::*;
 use crate::model_setting::ModelSetting;
+use crate::tracker::*;
 use crate::ui::popup::*;
 
 #[derive(Debug)]
@@ -30,7 +31,7 @@ pub enum DebugPanel {
     Parameters,
     PartOpacities,
     AppliedExp,
-    ActionQueue, 
+    ActionQueue,
     Camera,
     Manager,
 }
@@ -42,8 +43,6 @@ pub enum Panel {
     Debug,
 }
 
-
-#[derive(Debug)]
 pub struct Context {
     pub width: u16,
     pub height: u16,
@@ -70,10 +69,17 @@ pub struct Context {
     pub camera: bool,
     pub use_physics: bool,
     pub popups: Popups,
+    pub chat: ChatState,
 }
 
 impl Context {
-    pub fn new(image: bool, model_setting: ModelSetting, base_dir: &str, camera: bool, tracker: Tracker) -> Self {
+    pub fn new(
+        image: bool,
+        model_setting: ModelSetting,
+        base_dir: &str,
+        camera: bool,
+        tracker: Tracker,
+    ) -> Self {
         Self {
             width: 0,
             height: 0,
@@ -95,6 +101,7 @@ impl Context {
             camera,
             use_physics: false,
             popups: Popups::new(),
+            chat: ChatState::from_env(),
         }
     }
 
@@ -180,5 +187,4 @@ impl Context {
     pub fn get_active_expressions(&self) -> Vec<&str> {
         self.active_expressions.keys().map(|s| s.as_str()).collect()
     }
-
 }

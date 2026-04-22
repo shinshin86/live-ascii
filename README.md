@@ -1,17 +1,32 @@
 # Live-ASCII
 
-A Live2D Cubism model renderer for terminal. It also support face tracking.
+A Live2D Cubism model renderer for terminal. It also supports face tracking and OpenAI-powered text chat with simple Live2D-style reaction animation.
 
 ![showcase](./showcase.gif)
 
-## Usage 
+## Requirements
 
-You must have the Live2D Cubism SDK Core library: [Live2D Cubism SDK](https://www.live2d.com/en/sdk/about/). <br>
-Create a .env file in the project root to specify the path to the SDK directory:
-```.env
-# Example .env configuration
+You must have the Live2D Cubism SDK Core library: [Live2D Cubism SDK](https://www.live2d.com/en/sdk/about/).
+
+Create a `.env` file in the project root:
+
+```env
+# Required
 CubismSDKDir=/path/to/your/CubismSDK/Core/lib
+
+# Optional: override library name if needed
+LibName=Live2DCubismCore
+
+# Optional: enable terminal chat with OpenAI
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4.1-nano
+
+# Optional: customize behavior
+OPENAI_SYSTEM_PROMPT=You are a friendly Live2D character chatting in a terminal. Reply in natural Japanese.
+OPENAI_BASE_URL=https://api.openai.com/v1/responses
 ```
+
+## Usage
 
 ```bash
 cargo run --release -- ./path/to/model.model3.json
@@ -24,14 +39,40 @@ You can download and try Live2D sample model [here](https://www.live2d.com/en/le
 cargo run --release -- ./path/to/model.model3.json --camera
 ```
 
-Note: *For face tracking, ensure [OpenSeeFace](https://github.com/emilianavt/OpenSeeFace) is running and sending data to the default UDP port (11573).*
+Note: *For face tracking, ensure [OpenSeeFace](https://github.com/emilianavt/OpenSeeFace) is running and sending data to the default UDP port (`11573`).*
+
+## OpenAI Chat
+
+If `OPENAI_API_KEY` is set, the app shows a chat panel in the terminal.
+
+- Press `i` to start typing a message.
+- Press `Enter` to send the message.
+- Press `Esc` to cancel input mode.
+- While waiting for a response, the avatar performs a small "thinking" motion.
+- While the assistant reply is being revealed, the avatar performs a simple talking animation by driving model parameters directly.
+
+Current chat behavior is intentionally minimal:
+
+- text only
+- no audio output
+- no voice-based lip sync
+- simple parameter-based talking animation instead of dedicated motion files
+
 ## Basic Operations
-The arrow keys are used for moving the camera, and the `+` `-` keys are used for zooming in and out.
+
+- Arrow keys: move the model
+- `+` / `-`: zoom in / out
+- `q`: quit
+- `i`: open chat input
+
+If you provide a `model_name.live.json`, its hotkeys continue to work while chat input is not active.
 
 ## Interactions
 
-In order to interact with app. You need to write a `model_name.live.json` file and place it in the same folder as your `model_name.model3.json`. <br>
-examples: 
+To interact with the app using hotkeys, write a `model_name.live.json` file and place it in the same folder as your `model_name.model3.json`.
+
+Example:
+
 ```json
 {
   "Version": 1,
@@ -73,7 +114,26 @@ examples:
 }
 ```
 
+Typical hotkey ideas:
+
+- open / close motion panel
+- open / close debug panel
+- enable / disable physics
+- open / close camera
+- toggle expressions
+
+## Development Check
+
+If you only want to verify Rust-side compilation and do not have the real Cubism library path ready yet, you can still check the code with:
+
+```bash
+CubismSDKDir=/tmp cargo check
+```
+
+To actually run the app, you still need a valid `CubismSDKDir`.
+
 ## Features in future
+
 - Separate live2d framework to a crate.
 - Support processes interaction.
 - Enable multiply expressions.

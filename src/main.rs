@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::ffi::c_void;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::ptr;
@@ -12,8 +12,8 @@ use live_ascii::ffi::*;
 use live_ascii::live::json::*;
 use live_ascii::model_setting::ModelSetting;
 use live_ascii::motion::manager::*;
-use live_ascii::tracker::*;
 use live_ascii::physics::{Physics, json::*};
+use live_ascii::tracker::*;
 
 use live_ascii::renderer::*;
 use live_ascii::utils::*;
@@ -28,6 +28,7 @@ struct Args {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    dotenvy::dotenv().ok();
     let args = Args::parse();
     // load model setting
     let mut model_setting = ModelSetting::new(&args.model_setting)?;
@@ -37,7 +38,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let file_refs = &model_setting.file_references;
 
     // get model name
-    let mut name = "";
+    let name;
 
     let mut moc_data = Vec::new();
     if let Some(moc_relative_path) = &file_refs.moc {
@@ -117,9 +118,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     // physics
-    
+
     let mut ph_file = if let Some(physics_file) = model_setting.get_physics_file_name() {
-        let p_json = PhysicsJson::from_path(base_dir.to_str().unwrap(), physics_file.to_str().unwrap())?;
+        let p_json =
+            PhysicsJson::from_path(base_dir.to_str().unwrap(), physics_file.to_str().unwrap())?;
         Some(Physics::from_json(p_json))
     } else {
         None
@@ -131,7 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         &mut model_setting,
         &mut em,
         &mut pos,
-        &mut ph_file
+        &mut ph_file,
     )?;
 
     Ok(())

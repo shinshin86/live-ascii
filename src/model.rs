@@ -314,9 +314,7 @@ impl Model {
     }
 
     pub fn get_render_orders(&self) -> &[i32] {
-        unsafe {
-            std::slice::from_raw_parts(csmGetDrawableRenderOrders(self.model), self.drawable_count)
-        }
+        unsafe { std::slice::from_raw_parts(csmGetRenderOrders(self.model), self.drawable_count) }
     }
 
     pub fn add_parameter_value_by_id(&mut self, id: &str, value: f32, weight: f32) {

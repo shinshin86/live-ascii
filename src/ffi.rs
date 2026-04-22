@@ -100,7 +100,6 @@ pub struct CsmVector4 {
 /// * `message` - Null-terminated string message to log.
 pub type CsmLogFunction = Option<unsafe extern "C" fn(message: *const c_char)>;
 
-
 unsafe extern "C" {
     /* ------- *
      * VERSION *
@@ -312,7 +311,7 @@ unsafe extern "C" {
 
     /// Gets drawable render orders.
     /// The higher the order, the more up front a drawable is.
-    pub fn csmGetDrawableRenderOrders(model: *const CsmModel) -> *const i32;
+    pub fn csmGetRenderOrders(model: *const CsmModel) -> *const i32;
 
     /// Gets drawable opacities.
     pub fn csmGetDrawableOpacities(model: *const CsmModel) -> *const f32;
@@ -354,4 +353,3 @@ unsafe extern "C" {
 pub fn csm_get_version() -> u32 {
     unsafe { csmGetVersion() }
 }
-

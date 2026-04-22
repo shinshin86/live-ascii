@@ -57,4 +57,3 @@ impl Popups {
         self.inner.retain(|p| !p.is_expired());
     }
 }
-

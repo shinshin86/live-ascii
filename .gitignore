@@ -1,7 +1,9 @@
 /target
 
 .env
+.env.*
 
 /models
+/sdk
 
 .DS_Store

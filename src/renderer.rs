@@ -13,9 +13,12 @@ use crossterm::{
     terminal::{self},
 };
 use image::{DynamicImage, GenericImageView};
+use rand::RngExt;
+use rand::prelude::IndexedRandom;
 use ratatui::style::Color;
 use ratatui::{Terminal, backend::CrosstermBackend};
 
+use crate::chat::ChatKeyOutcome;
 use crate::context::*;
 use crate::controller::*;
 use crate::effect::pose::*;
@@ -33,6 +36,14 @@ use crate::physics::*;
 use crate::shader::*;
 use crate::ui::{popup::*, *};
 use crate::utils::*;
+
+#[derive(Debug, Copy, Clone)]
+struct FramingBounds {
+    min_x: f32,
+    max_x: f32,
+    min_y: f32,
+    max_y: f32,
+}
 
 pub struct Renderer {
     pub count: usize,
@@ -56,6 +67,8 @@ pub struct Renderer {
     offset_y: f32,
     scale: f32,
     start_time: Instant,
+    framing_bounds: Option<FramingBounds>,
+    idle_motion_timer: f32,
 }
 
 impl Renderer {
@@ -84,6 +97,8 @@ impl Renderer {
                 offset_y: 0.,
                 scale: 1.,
                 start_time: Instant::now(),
+                framing_bounds: None,
+                idle_motion_timer: Self::random_idle_motion_interval(),
             }
         }
     }
@@ -102,7 +117,6 @@ impl Renderer {
         // terminal
         let backend = CrosstermBackend::new(stdout());
         let mut terminal = Terminal::new(backend)?;
-        let mut shader = self.shader_manager.current_shader();
         let fps = 60.0;
         let target_frame_time = Duration::from_secs_f64(1.0 / fps);
         let mut last_frame = Instant::now();
@@ -127,12 +141,17 @@ impl Renderer {
                 }) = event::read()?
                 {
                     if kind == KeyEventKind::Press {
+                        if matches!(context.chat.handle_key(code), ChatKeyOutcome::Consumed) {
+                            continue;
+                        }
+
                         let key_str = key_code_to_str(code);
                         let mods = modifiers_to_vec(modifiers);
 
                         match context.current_panel {
                             Panel::None => match code {
                                 KeyCode::Char('q') => break,
+                                KeyCode::Char('i') => context.chat.open_input(),
                                 KeyCode::Up => self.offset_y += 0.1,
                                 KeyCode::Down => self.offset_y -= 0.1,
                                 KeyCode::Left => self.offset_x += 0.1,
@@ -219,8 +238,10 @@ impl Renderer {
                                 },
                             },
                         }
-                        if let Some(live) = &context.live_setting {
-                            live.handle_hotkeys(key_str, mods, &mut context.action_queue);
+                        if !context.chat.input_mode {
+                            if let Some(live) = &context.live_setting {
+                                live.handle_hotkeys(key_str, mods, &mut context.action_queue);
+                            }
                         }
                     }
                 }
@@ -311,7 +332,6 @@ impl Renderer {
                     }
                     Action::NextShader => {
                         self.shader_manager.next();
-                        shader = self.shader_manager.current_shader();
                         let text = "Switch to next shader";
                         context.popups.push(Popup::new(
                             text,
@@ -338,6 +358,8 @@ impl Renderer {
             let delta_time = last_frame.elapsed().as_secs_f32();
             last_frame = Instant::now();
 
+            context.chat.tick(delta_time);
+            self.update_idle_motion(context, model_setting, mm, pose, delta_time)?;
             mm.update_motion(&mut self.model, delta_time);
             // tracking
             if context.camera {
@@ -361,6 +383,7 @@ impl Renderer {
             }
 
             em.update_motion(&mut self.model, delta_time);
+            context.chat.apply_avatar_animation(&mut self.model);
 
             // applying manioulation to Drawable
             unsafe {
@@ -372,7 +395,7 @@ impl Renderer {
                 let dy_flags = csmGetDrawableDynamicFlags(self.model.model);
                 let opacities = csmGetDrawableOpacities(self.model.model);
                 let vt_positions = csmGetDrawableVertexPositions(self.model.model);
-                let render_orders = csmGetDrawableRenderOrders(self.model.model);
+                let render_orders = csmGetRenderOrders(self.model.model);
 
                 self.multiply_colors = csmGetDrawableMultiplyColors(self.model.model);
                 self.screen_colors = csmGetDrawableScreenColors(self.model.model);
@@ -380,8 +403,11 @@ impl Renderer {
                 (dy_flags, opacities, vt_positions, render_orders)
             };
 
+            self.framing_bounds = self.compute_framing_bounds(vt_positions);
+
             let mut drawables: Vec<usize> = (0..self.count).collect();
             drawables.sort_by_key(|&i| unsafe { *render_orders.add(i) });
+            let shader = self.shader_manager.current_shader();
 
             for &drawable_idx in &drawables {
                 unsafe {
@@ -598,17 +624,43 @@ impl Renderer {
     pub fn transform_to_screen(&self, vertex: CsmVector2, width: u16, height: u16) -> Vec3 {
         let w = width as f32;
         let h = height as f32;
-
         let font_aspect_ratio = 0.5;
+
+        if let Some(bounds) = self.framing_bounds {
+            let reserved_bottom = self.chat_reserved_height(height);
+            let viewport_w = (w * 0.90).max(1.0);
+            let viewport_h = ((h - reserved_bottom) * 0.94).max(1.0);
+
+            let model_w = (bounds.max_x - bounds.min_x).max(0.001);
+            let model_h = (bounds.max_y - bounds.min_y).max(0.001);
+
+            let scale_x = viewport_w / model_w;
+            let scale_y = viewport_h / (model_h * font_aspect_ratio);
+            let base_scale = scale_x.min(scale_y);
+            let final_scale = base_scale * self.scale;
+
+            let center_model_x = (bounds.min_x + bounds.max_x) / 2.0;
+            let center_model_y = (bounds.min_y + bounds.max_y) / 2.0;
+
+            let screen_x =
+                ((vertex.x - center_model_x) * final_scale) + (w / 2.0) + (self.offset_x * w);
+
+            let screen_y = (-(vertex.y - center_model_y) * final_scale * font_aspect_ratio)
+                + (viewport_h / 2.0)
+                + (self.offset_y * h);
+
+            return Vec3 {
+                x: screen_x,
+                y: screen_y,
+                z: 0.0,
+            };
+        }
 
         let scale_x = w / 2.0;
         let scale_y = (h / font_aspect_ratio) / 2.0;
         let base_scale = scale_x.min(scale_y);
-
         let final_scale = base_scale * self.scale;
-
         let screen_x = (vertex.x * final_scale) + (w / 2.0) + (self.offset_x * w);
-
         let screen_y =
             (-vertex.y * final_scale * font_aspect_ratio) + (h / 2.0) + (self.offset_y * h);
 
@@ -617,6 +669,125 @@ impl Renderer {
             y: screen_y,
             z: 0.0,
         }
+    }
+
+    fn compute_framing_bounds(
+        &self,
+        vt_positions: *const *const CsmVector2,
+    ) -> Option<FramingBounds> {
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+
+        for drawable_idx in 0..self.count {
+            unsafe {
+                let vertex_count = *self.vertex_counts.add(drawable_idx) as usize;
+                let vertices_ptr = *vt_positions.add(drawable_idx);
+
+                for i in 0..vertex_count {
+                    let vertex = *vertices_ptr.add(i);
+                    min_x = min_x.min(vertex.x);
+                    max_x = max_x.max(vertex.x);
+                    min_y = min_y.min(vertex.y);
+                    max_y = max_y.max(vertex.y);
+                }
+            }
+        }
+
+        if !min_x.is_finite() || !max_x.is_finite() || !min_y.is_finite() || !max_y.is_finite() {
+            return None;
+        }
+
+        let raw_height = (max_y - min_y).max(0.001);
+        let raw_width = (max_x - min_x).max(0.001);
+        let center_x = (min_x + max_x) / 2.0;
+
+        // Keep only the head-and-shoulders region so facial expressions dominate the frame.
+        let focus_width = raw_width * 0.28;
+        let focus_min_y = min_y + raw_height * 0.74;
+        let horizontal_padding = raw_width * 0.015;
+        let top_padding = raw_height * 0.015;
+        let framed_half_width = (focus_width / 2.0) + horizontal_padding;
+
+        Some(FramingBounds {
+            min_x: center_x - framed_half_width,
+            max_x: center_x + framed_half_width,
+            min_y: focus_min_y,
+            max_y: max_y + top_padding,
+        })
+    }
+
+    fn chat_reserved_height(&self, height: u16) -> f32 {
+        if height < 8 {
+            0.0
+        } else {
+            height.min(12).max(7) as f32 + 1.0
+        }
+    }
+
+    fn update_idle_motion(
+        &mut self,
+        context: &Context,
+        model_setting: &ModelSetting,
+        mm: &mut MotionManager,
+        pose: &mut Option<Pose>,
+        delta_time: f32,
+    ) -> Result<(), Box<dyn Error>> {
+        if !context.chat.can_trigger_idle_motion() {
+            self.idle_motion_timer = Self::random_idle_motion_interval();
+            return Ok(());
+        }
+
+        if !mm.qm.motions.is_empty() {
+            self.idle_motion_timer = Self::random_idle_motion_interval();
+            return Ok(());
+        }
+
+        self.idle_motion_timer -= delta_time;
+        if self.idle_motion_timer > 0.0 {
+            return Ok(());
+        }
+
+        if let Some(file) = self.choose_idle_motion_file(model_setting) {
+            let motion_data = MotionData::from_path(&context.base_dir, &file)?;
+            let motion = CubismMotion::new(motion_data);
+            mm.start_motion_priority(motion, true, 0);
+            if let Some(p) = pose {
+                p.reset(&mut self.model);
+            }
+        }
+
+        self.idle_motion_timer = Self::random_idle_motion_interval();
+        Ok(())
+    }
+
+    fn choose_idle_motion_file(&self, model_setting: &ModelSetting) -> Option<String> {
+        let mut candidates = Vec::new();
+
+        if model_setting.is_exist_motion_group_name("Idle") {
+            for idx in 0..model_setting.get_motion_count("Idle") {
+                if let Some(file) = model_setting.get_motion_file_name("Idle", idx) {
+                    candidates.push(file.to_string());
+                }
+            }
+        }
+
+        if candidates.is_empty() {
+            candidates = model_setting
+                .get_all_motion_names()
+                .into_iter()
+                .map(|name| name.to_string())
+                .collect();
+        }
+
+        let mut rng = rand::rng();
+        candidates.choose(&mut rng).cloned()
+    }
+
+    fn random_idle_motion_interval() -> f32 {
+        let mut rng = rand::rng();
+        rng.random_range(1.8..4.2)
     }
 
     pub fn find_param_index(&self, target_id: &str) -> Option<usize> {
