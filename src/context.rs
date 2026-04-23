@@ -18,6 +18,7 @@ use crate::live::json::*;
 use crate::model_setting::ModelSetting;
 use crate::tracker::*;
 use crate::ui::popup::*;
+use crate::youtube::*;
 
 #[derive(Debug)]
 pub enum OpPanel {
@@ -70,6 +71,7 @@ pub struct Context {
     pub use_physics: bool,
     pub popups: Popups,
     pub chat: ChatState,
+    pub youtube: YouTubeState,
 }
 
 impl Context {
@@ -102,6 +104,7 @@ impl Context {
             use_physics: false,
             popups: Popups::new(),
             chat: ChatState::from_env(),
+            youtube: YouTubeState::from_env(),
         }
     }
 

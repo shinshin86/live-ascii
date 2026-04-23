@@ -24,6 +24,11 @@ OPENAI_MODEL=gpt-4.1-nano
 # Optional: customize behavior
 OPENAI_SYSTEM_PROMPT=You are a friendly Live2D character chatting in a terminal. Reply in natural Japanese.
 OPENAI_BASE_URL=https://api.openai.com/v1/responses
+
+# Optional: enable YouTube Live comment input
+YOUTUBE_API_KEY=xxx...
+YOUTUBE_LIVE_VIDEO_ID=xxx...
+YOUTUBE_POLL_INTERVAL_MS=5000
 ```
 
 ## Usage
@@ -57,6 +62,16 @@ Current chat behavior is intentionally minimal:
 - no audio output
 - no voice-based lip sync
 - simple parameter-based talking animation instead of dedicated motion files
+
+## YouTube Live Input
+
+If `YOUTUBE_API_KEY` and `YOUTUBE_LIVE_VIDEO_ID` are set, the app also polls YouTube Live chat and feeds comments into the terminal chat.
+
+- `YOUTUBE_LIVE_VIDEO_ID` accepts either a raw video id or a YouTube live URL.
+- On startup, the first fetched batch is treated as history and ignored.
+- After that, each polling cycle keeps only new `textMessageEvent` comments.
+- One random new comment is selected per cycle, and the rest are discarded.
+- Seen YouTube message IDs are tracked in memory only for the current session to avoid duplicate replies.
 
 ## Basic Operations
 

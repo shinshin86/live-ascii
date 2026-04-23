@@ -15,3 +15,4 @@ pub mod shader;
 pub mod tracker;
 pub mod ui;
 pub mod utils;
+pub mod youtube;

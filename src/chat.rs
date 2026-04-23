@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::env;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -94,6 +95,7 @@ pub struct ChatState {
     pub messages: Vec<ChatMessage>,
     pub request_in_flight: bool,
     pending_assistant: Option<PendingAssistant>,
+    queued_inputs: VecDeque<String>,
     status: String,
     animation_time: f32,
 }
@@ -130,6 +132,7 @@ impl ChatState {
             messages,
             request_in_flight: false,
             pending_assistant: None,
+            queued_inputs: VecDeque::new(),
             status,
             animation_time: 0.0,
         }
@@ -180,25 +183,36 @@ impl ChatState {
             return;
         }
 
-        self.messages
-            .push(ChatMessage::new(ChatRole::User, prompt.clone()));
         self.input.clear();
         self.input_mode = false;
+        self.submit_prompt(prompt);
+    }
+
+    pub fn enqueue_external_input(&mut self, content: impl Into<String>) {
+        let prompt = content.into();
+        if prompt.trim().is_empty() {
+            return;
+        }
+        self.queued_inputs.push_back(prompt);
+    }
+
+    pub fn push_system_message(&mut self, content: impl Into<String>) {
+        self.messages
+            .push(ChatMessage::new(ChatRole::System, content));
+    }
+
+    fn submit_prompt(&mut self, prompt: String) {
+        self.messages
+            .push(ChatMessage::new(ChatRole::User, prompt.clone()));
 
         if !self.enabled {
-            self.messages.push(ChatMessage::new(
-                ChatRole::System,
-                "チャット機能の設定が未完了のため送信できません。",
-            ));
+            self.push_system_message("チャット機能の設定が未完了のため送信できません。");
             self.status = "チャット未設定".to_string();
             return;
         }
 
         let Some(api_key) = self.api_key.clone() else {
-            self.messages.push(ChatMessage::new(
-                ChatRole::System,
-                "チャット機能の設定を読み取れませんでした。",
-            ));
+            self.push_system_message("チャット機能の設定を読み取れませんでした。");
             self.status = "チャット未設定".to_string();
             return;
         };
@@ -260,7 +274,7 @@ impl ChatState {
                     self.request_in_flight = false;
                     self.pending_assistant = None;
                     self.status = "通信エラー".to_string();
-                    self.messages.push(ChatMessage::new(ChatRole::System, err));
+                    self.push_system_message(err);
                 }
             }
         }
@@ -286,6 +300,12 @@ impl ChatState {
                 self.pending_assistant = None;
                 self.status = "待機中".to_string();
                 self.animation_time = 0.0;
+            }
+        }
+
+        if !self.input_mode && !self.request_in_flight && self.pending_assistant.is_none() {
+            if let Some(prompt) = self.queued_inputs.pop_front() {
+                self.submit_prompt(prompt);
             }
         }
     }

@@ -380,10 +380,20 @@ fn render_chat_panel(frame: &mut Frame, context: &Context) {
         chat_height,
     );
 
+    let title = if context.youtube.is_enabled() {
+        format!(
+            " Chat | {} | {} ",
+            context.chat.status_label(),
+            context.youtube.status_label()
+        )
+    } else {
+        format!(" Chat | {} ", context.chat.status_label())
+    };
+
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Rgb(166, 208, 255)))
-        .title(format!(" Chat | {} ", context.chat.status_label()));
+        .title(title);
     frame.render_widget(Clear, chat_area);
     frame.render_widget(block, chat_area);
 

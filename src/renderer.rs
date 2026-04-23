@@ -358,6 +358,7 @@ impl Renderer {
             let delta_time = last_frame.elapsed().as_secs_f32();
             last_frame = Instant::now();
 
+            context.youtube.drain_into_chat(&mut context.chat);
             context.chat.tick(delta_time);
             self.update_idle_motion(context, model_setting, mm, pose, delta_time)?;
             mm.update_motion(&mut self.model, delta_time);
